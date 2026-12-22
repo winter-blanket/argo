@@ -3,7 +3,8 @@
  *
  * 상태의 출처는 Claude Code 자신이다. Claude Code 는 실행 중인 대화창마다
  * `<설정 폴더>/sessions/<pid>.json` 을 쓰고, 그 안의 `status` 를 턴이 돌 때마다 고친다
- * (`busy` 작업 중 · `waiting` 사용자 응답 대기 · `idle` 턴 끝). 훅을 따로 걸 필요가 없다.
+ * (`busy` 작업 중 · `shell` 턴은 끝났지만 백그라운드 명령·모니터가 도는 중 · `waiting` 사용자 응답 대기 ·
+ * `idle` 할 일이 모두 끝남). 백그라운드 서브에이전트를 기다리는 동안은 `busy` 다. 훅을 따로 걸 필요가 없다.
  * 다만 문서화된 형식이 아니라 Claude Code 내부 파일이라, 버전이 바뀌어 모르는 값이 오면
  * 완료로 읽고 넘어간다 — 화면이 깨지지 않는 쪽을 고른다.
  *
@@ -51,7 +52,8 @@ export type TranscriptTitles = { customTitle?: string; aiTitle?: string };
 
 /** Claude Code 의 status 값을 화면의 세 상태로 옮긴다. 모르는 값은 완료로 둔다. */
 export function toState(status: string | undefined): SessionState {
-  if (status === "busy") return "running";
+  // 화면의 완료는 "AI 가 동작을 완전히 마쳤다" 는 뜻이라, 백그라운드가 남은 shell 도 진행 중이다.
+  if (status === "busy" || status === "shell") return "running";
   if (status === "waiting") return "waiting";
   return "done";
 }

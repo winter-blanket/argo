@@ -23,11 +23,12 @@ const file = (over: Partial<SessionFile> = {}): SessionFile => ({
   ...over,
 });
 
-test("toState: busy·waiting 외에는 모두 완료로 읽는다", () => {
+test("toState: busy·shell 은 진행 중, waiting 은 응답 필요, 나머지는 완료", () => {
   assert.equal(toState("busy"), "running");
   assert.equal(toState("waiting"), "waiting");
   assert.equal(toState("idle"), "done");
-  assert.equal(toState("shell"), "done");
+  // shell: 턴은 끝났지만 백그라운드 명령·모니터가 아직 돌고 있다.
+  assert.equal(toState("shell"), "running");
   assert.equal(toState(undefined), "done");
 });
 
