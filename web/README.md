@@ -48,7 +48,8 @@
 
 ```bash
 npm install
-npm run dev              # 설정의 web.port 로 개발 서버
+npm run dev              # 설정의 web.port 로 개발 서버 (이 컴퓨터에서만 접속)
+npm run dev:lan          # 같은 네트워크의 다른 기기에도 열기
 npm run dev -- -p 3107   # 포트를 직접 지정
 npm run tunnel           # 설정의 web.ngrokDomain 으로 밖에서 열기 (ngrok 필요)
 npm test                 # 단위 테스트
