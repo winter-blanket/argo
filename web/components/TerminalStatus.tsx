@@ -36,8 +36,8 @@ import { formatElapsed, type SessionState, type TerminalSession } from "@/lib/te
  *     남는다. 창을 숨기려면 할 일을 다 내린 뒤 창만 남은 카드를 `숨기기` 에 놓는다
  *     (TodayDropZone 이 BOARD_ACTION_EVENT 로 조작을 넘긴다).
  *
- * 상태는 카드 색으로 읽는다. 돌고 있는 창은 primary, 내 대답을 기다리는 창은 노랑(secondary),
- * 끝난 창은 흰 카드, 창을 아직 놓지 않은 할 일은 흰 카드다. 창이 붙었는지는 테두리로 읽는다 —
+ * 상태는 카드 색으로 읽는다. 돌고 있는 창은 primary, 답은 끝났고 백그라운드 명령만 남은 창은
+ * 짙은 회색(label-200), 내 대답을 기다리는 창은 노랑(secondary), 끝난 창은 흰 카드, 창을 아직 놓지 않은 할 일은 흰 카드다. 창이 붙었는지는 테두리로 읽는다 —
  * 붙어 있으면 검은 실선, 없으면 검은 점선(CardFrame). 카드에는 제목과, 끝난 창이면 끝난 지
  * 얼마나 됐는지만 둔다.
  */
@@ -45,6 +45,7 @@ const POLL_MS = 2000;
 
 const STATE_STYLE: Record<SessionState, { card: string; time: string; label: string; swatch: string }> = {
   running: { card: "bg-primary text-surface", time: "text-surface", label: "진행 중", swatch: "bg-primary" },
+  background: { card: "bg-label-200 text-surface", time: "text-surface", label: "백그라운드 실행", swatch: "bg-label-200" },
   waiting: { card: "bg-secondary text-label-100", time: "text-label-200", label: "응답 필요", swatch: "bg-secondary" },
   done: {
     card: "bg-surface text-foreground",
@@ -415,7 +416,7 @@ export function TerminalStatus({ initial, serverNow }: { initial: Board; serverN
       <div className="hidden items-center gap-md lg:flex">
         <h2 className="text-h2 text-foreground">터미널</h2>
         <ul className="flex items-center gap-sm">
-          {[...(["running", "waiting", "done"] as const).map((s) => STATE_STYLE[s]), NO_SESSION].map((style) => (
+          {[...(["running", "background", "waiting", "done"] as const).map((s) => STATE_STYLE[s]), NO_SESSION].map((style) => (
             <li key={style.label} className="flex items-center gap-xs text-label text-muted">
               <span aria-hidden className={cn("size-3 rounded-sm", style.swatch)} />
               {style.label}

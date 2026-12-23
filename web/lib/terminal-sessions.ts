@@ -16,7 +16,7 @@
  * 화면(클라이언트 컴포넌트)이 타입과 상태 이름을 가져다 쓴다.
  */
 
-export type SessionState = "running" | "waiting" | "done";
+export type SessionState = "running" | "background" | "waiting" | "done";
 
 export type TerminalSession = {
   sessionId: string;
@@ -50,10 +50,12 @@ export type SessionFile = {
 
 export type TranscriptTitles = { customTitle?: string; aiTitle?: string };
 
-/** Claude Code 의 status 값을 화면의 세 상태로 옮긴다. 모르는 값은 완료로 둔다. */
+/** Claude Code 의 status 값을 화면의 네 상태로 옮긴다. 모르는 값은 완료로 둔다. */
 export function toState(status: string | undefined): SessionState {
-  // 화면의 완료는 "AI 가 동작을 완전히 마쳤다" 는 뜻이라, 백그라운드가 남은 shell 도 진행 중이다.
-  if (status === "busy" || status === "shell") return "running";
+  if (status === "busy") return "running";
+  // shell 은 AI 의 턴은 끝났지만 백그라운드 명령이 남은 상태다. 빌드일 수도 끝나지 않는 개발 서버일 수도
+  // 있어 진행 중과도 완료와도 따로 보여 준다.
+  if (status === "shell") return "background";
   if (status === "waiting") return "waiting";
   return "done";
 }
