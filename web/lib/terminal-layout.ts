@@ -229,30 +229,44 @@ export function addWindow(layout: TerminalLayout): TerminalLayout {
 }
 
 /**
- * 이름이 같은 창을 칸에 저절로 놓는다. 창 이름(`/rename`)을 할 일 이름과 똑같이 지어 두면
+ * 이름이 같은 창을 그 할 일의 칸에 놓는다. 창 이름(`/rename`)을 할 일 이름과 똑같이 지어 두면
  * 손으로 끌어 놓지 않아도 그 할 일 칸의 창이 된다 — 창은 다시 열 때마다 sessionId 가 바뀌어
  * 끌어 놓은 짝이 금방 끊기는데, 이름은 사용자가 붙인 그대로 남는다.
  *
- * 이미 살아 있는 창이 놓인 칸은 건드리지 않고, 다른 칸에 놓인 창도 끌어오지 않는다.
- * 비어 있거나 닫힌 창이 남은 칸에만, 아직 어느 칸에도 없는 창 중 이름이 그 칸 할 일과 같은 것을 놓는다.
- * `layout` 은 withTagWindows 를 거친 판이어야 한다.
+ * 이름 짝이 배치 파일의 짝보다 앞선다. 할 일의 pane 태그가 바뀌면(Voto 앱·노트·Claude·판에서 카드
+ * 옮기기) 이름이 같은 창도 그 칸으로 따라가야, 터미널에서 창을 옮겨 다시 연 뒤에도 진행 상태가 맞는
+ * 칸에 뜬다. 그래서
+ *   - 칸의 창 이름이 그 칸 할 일 중 하나와 같으면 그대로 둔다.
+ *   - 아니면 이름이 그 칸 할 일과 같은 살아 있는 창을 — 숨긴 창이든 다른 칸(이름이 맞지 않는 칸)에
+ *     놓인 창이든 — 이 칸으로 옮긴다. 원래 있던 창은 숨긴 창이 되고, 옮겨 온 창의 옛 칸은 빈다.
+ *   - 이름이 맞는 창이 없으면 칸의 창을 그대로 둔다 — 손으로 끌어 놓은 짝일 수 있다.
+ * 바뀐 게 없으면 받은 `layout` 을 그대로 돌려준다. `layout` 은 withTagWindows 를 거친 판이어야 한다.
  */
 export function autoPair(layout: TerminalLayout, todos: BoardTodo[], sessions: TerminalSession[]): TerminalLayout {
-  const live = new Set(sessions.map((s) => s.sessionId));
-  const placed = new Set(layout.windows.flatMap((w) => w.slots).filter((id): id is string => !!id && live.has(id)));
   const name = (t: string) => t.trim();
+  const byId = new Map(sessions.map((s) => [s.sessionId, s]));
+  const titlesAt = (window: number, pane: number) => new Set(todosAt(todos, window, pane).map((t) => name(t.title)));
+
+  // 이미 이름이 맞는 칸에 놓인 창은 움직이지 않는다.
+  const settled = new Set<string>();
+  for (const w of layout.windows) {
+    for (let pane = 1; pane <= w.panes; pane++) {
+      const current = byId.get(w.slots[pane - 1] ?? "");
+      if (current && titlesAt(w.number, pane).has(name(current.title))) settled.add(current.sessionId);
+    }
+  }
 
   let next = layout;
   for (const w of layout.windows) {
     for (let pane = 1; pane <= w.panes; pane++) {
-      const current = w.slots[pane - 1];
-      if (current && live.has(current)) continue;
-      const titles = new Set(todosAt(todos, w.number, pane).map((t) => name(t.title)));
+      const current = slotOf(next, w.number, pane);
+      if (current && settled.has(current)) continue;
+      const titles = titlesAt(w.number, pane);
       if (titles.size === 0) continue;
-      const match = sessions.find((s) => !placed.has(s.sessionId) && titles.has(name(s.title)));
+      const match = sessions.find((s) => !settled.has(s.sessionId) && titles.has(name(s.title)));
       if (!match) continue;
-      placed.add(match.sessionId);
-      next = setSlot(next, w.number, pane, match.sessionId);
+      settled.add(match.sessionId);
+      next = setSlot(unplace(next, match.sessionId), w.number, pane, match.sessionId);
     }
   }
   return next;

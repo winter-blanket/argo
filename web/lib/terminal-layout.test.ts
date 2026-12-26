@@ -162,20 +162,44 @@ test("buildBoard: 닫힌 창이 남긴 id 는 빈 자리", () => {
   assert.equal(board.windows[0].cells[0].session, null);
 });
 
-test("autoPair: 이름이 칸의 할 일과 같은 숨은 창을 빈 칸·닫힌 창 칸에 놓는다", () => {
+test("autoPair: 이름이 칸의 할 일과 같은 숨은 창을 그 칸에 놓는다", () => {
   const named = (id: string, title: string): TerminalSession => ({ ...session(id), title });
   const todos = [todo(1, "글 쓰기", [1, 1]), todo(2, " 배포 ", [1, 2]), todo(3, "검토", [2, 1])];
   const layout = layoutOf([1, 2, [null, "dead"]], [2, 1, ["b"]]);
   const sessions = [named("a", "글 쓰기"), named("c", "배포"), named("b", "아무 창"), named("d", "검토")];
   const paired = autoPair(layout, todos, sessions);
-  // 빈 칸·닫힌 창 칸은 이름으로 채우고, 살아 있는 창(b)이 놓인 칸은 그대로 둔다.
-  assert.deepEqual(paired, layoutOf([1, 2, ["a", "c"]], [2, 1, ["b"]]));
-  assert.equal(buildBoard(paired, todos, sessions).hidden.map((s) => s.sessionId).join(), "d");
+  // 빈 칸·닫힌 창 칸은 이름으로 채우고, 이름 다른 창(b)이 놓인 칸도 이름이 맞는 창(d)으로 바꾼다.
+  assert.deepEqual(paired, layoutOf([1, 2, ["a", "c"]], [2, 1, ["d"]]));
+  assert.equal(buildBoard(paired, todos, sessions).hidden.map((s) => s.sessionId).join(), "b");
 });
 
-test("autoPair: 이미 다른 칸에 놓인 창은 끌어오지 않고, 짝이 없으면 판을 그대로 돌려준다", () => {
+test("autoPair: 짝이 맞는 창은 건드리지 않고, 짝이 없으면 판을 그대로 돌려준다", () => {
+  const sessions = [{ ...session("a"), title: "글 쓰기" }, session("b")];
+  const todos = [todo(1, "글 쓰기", [1, 1]), todo(2, "이름 다른 할 일", [1, 2])];
+  const layout = layoutOf([1, 2, ["a", "b"]]);
+  // b 는 이름이 할 일과 달라도 손으로 놓은 짝으로 보고 그대로 둔다.
+  assert.equal(autoPair(layout, todos, sessions), layout);
+});
+
+test("autoPair: 할 일을 다른 칸으로 옮기면 이름이 같은 창이 할 일을 따라간다", () => {
+  const named = (id: string, title: string): TerminalSession => ({ ...session(id), title });
+  const sessions = [named("a", "글 쓰기"), named("b", "배포")];
+  // 노트에서 두 할 일의 pane 태그만 맞바꾼 상태 — 배치 파일의 창은 옛 칸에 남아 있다.
+  const todos = [todo(1, "배포", [1, 1]), todo(2, "글 쓰기", [1, 2])];
+  const layout = layoutOf([1, 2, ["a", "b"]]);
+  assert.deepEqual(autoPair(layout, todos, sessions), layoutOf([1, 2, ["b", "a"]]));
+});
+
+test("autoPair: 할 일이 빈 칸으로 옮겨 가면 창도 옮겨 가고 옛 칸은 빈다", () => {
   const sessions = [{ ...session("a"), title: "글 쓰기" }];
   const todos = [todo(1, "글 쓰기", [1, 2])];
-  const layout = layoutOf([1, 2, ["a", null]]);
-  assert.equal(autoPair(layout, todos, sessions), layout);
+  assert.deepEqual(autoPair(layoutOf([1, 2, ["a", null]]), todos, sessions), layoutOf([1, 2, [null, "a"]]));
+});
+
+test("autoPair: 이름이 맞는 창이 있으면 이름 다른 창은 숨긴 창으로 밀려난다", () => {
+  const sessions = [{ ...session("a"), title: "글 쓰기" }, session("b")];
+  const todos = [todo(1, "글 쓰기", [1, 1])];
+  const paired = autoPair(layoutOf([1, 1, ["b"]]), todos, sessions);
+  assert.deepEqual(paired, layoutOf([1, 1, ["a"]]));
+  assert.equal(buildBoard(paired, todos, sessions).hidden.map((s) => s.sessionId).join(), "b");
 });
