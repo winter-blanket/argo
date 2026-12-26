@@ -37,21 +37,21 @@ import { formatElapsed, type SessionState, type TerminalSession } from "@/lib/te
  *     (TodayDropZone 이 BOARD_ACTION_EVENT 로 조작을 넘긴다).
  *
  * 상태는 카드 색으로 읽는다. 돌고 있는 창은 primary, 답은 끝났고 백그라운드 명령만 남은 창은
- * 짙은 회색(label-200), 내 대답을 기다리는 창은 노랑(secondary), 끝난 창은 흰 카드, 창을 아직 놓지 않은 할 일은 흰 카드다. 창이 붙었는지는 테두리로 읽는다 —
+ * 짙은 회색(label-200), 내 대답을 기다리는 창은 경고색(warning), 끝난 창은 흰 카드, 창을 아직 놓지 않은 할 일은 흰 카드다. 창이 붙었는지는 테두리로 읽는다 —
  * 붙어 있으면 검은 실선, 없으면 검은 점선(CardFrame). 카드에는 제목과, 끝난 창이면 끝난 지
  * 얼마나 됐는지만 둔다.
  */
 const POLL_MS = 2000;
 
 const STATE_STYLE: Record<SessionState, { card: string; time: string; label: string; swatch: string }> = {
-  running: { card: "bg-primary text-surface", time: "text-surface", label: "진행 중", swatch: "bg-primary" },
-  background: { card: "bg-label-200 text-surface", time: "text-surface", label: "백그라운드 실행", swatch: "bg-label-200" },
-  waiting: { card: "bg-secondary text-label-100", time: "text-label-200", label: "응답 필요", swatch: "bg-secondary" },
+  running: { card: "bg-primary text-on-primary", time: "text-on-primary", label: "진행 중", swatch: "bg-primary" },
+  background: { card: "bg-label-200 text-background", time: "text-background", label: "백그라운드 실행", swatch: "bg-label-200" },
+  waiting: { card: "bg-warning text-background", time: "text-background", label: "응답 필요", swatch: "bg-warning" },
   done: {
     card: "bg-surface text-foreground",
     time: "text-muted",
     label: "완료",
-    swatch: "border border-black bg-surface",
+    swatch: "border border-foreground bg-surface",
   },
 };
 
@@ -59,7 +59,7 @@ const STATE_STYLE: Record<SessionState, { card: string; time: string; label: str
 const NO_SESSION = {
   card: "bg-surface text-foreground",
   label: "창 연결 전",
-  swatch: "border border-dotted border-black bg-surface",
+  swatch: "border border-dotted border-foreground bg-surface",
 };
 
 /**
@@ -79,7 +79,7 @@ function CardFrame({ connected }: { connected: boolean }) {
           height="100%"
           rx="15"
           fill="none"
-          className="stroke-black"
+          className="stroke-foreground"
           strokeWidth="2"
           strokeLinecap="round"
           strokeDasharray={connected ? undefined : "0 8"}
@@ -250,7 +250,7 @@ function WindowSettings({
       </IconButton>
 
       {open && (
-        <div className="absolute top-full right-0 z-10 mt-xs flex w-56 flex-col gap-sm rounded-lg bg-surface p-sm shadow-float">
+        <div className="absolute top-full right-0 z-10 mt-xs flex w-56 flex-col gap-sm wb-surface wb-level-3 rounded-lg p-sm">
           <p className="text-label-bold text-label-200">pane 개수</p>
           <div className="grid grid-cols-4 gap-xs">
             {Array.from({ length: MAX_PANES }, (_, i) => i + 1).map((n) => (
@@ -260,7 +260,7 @@ function WindowSettings({
                 onClick={() => onPanes(n)}
                 className={cn(
                   "h-9 cursor-pointer rounded-md text-body-md-bold",
-                  n === panes ? "bg-primary text-surface" : "bg-label-600 text-label-200",
+                  n === panes ? "bg-primary text-on-primary" : "bg-label-600 text-label-200",
                 )}
               >
                 {n}
@@ -289,7 +289,7 @@ function WindowSettings({
  * 손으로 고정한다. 기기마다 화면이 달라 판(서버)이 아니라 그 브라우저 `localStorage` 에만 기억한다.
  */
 type PaneLayout = "row" | "col";
-const PANE_LAYOUT_KEY = "voto:pane-layout";
+const PANE_LAYOUT_KEY = "argo:pane-layout";
 const PANE_LAYOUT_CLASS: Record<PaneLayout | "auto", string> = {
   auto: "flex-col lg:flex-row",
   row: "flex-row",
@@ -297,7 +297,7 @@ const PANE_LAYOUT_CLASS: Record<PaneLayout | "auto", string> = {
 };
 
 // 같은 탭에서 바꾼 것은 `storage` 이벤트가 오지 않아 이 이벤트로 알린다.
-const PANE_LAYOUT_EVENT = "voto:pane-layout";
+const PANE_LAYOUT_EVENT = "argo:pane-layout";
 
 function subscribePaneLayout(onChange: () => void) {
   window.addEventListener("storage", onChange);
@@ -450,7 +450,7 @@ export function TerminalStatus({ initial, serverNow }: { initial: Board; serverN
           <button
             type="button"
             onClick={() => void act({ type: "addWindow" })}
-            className="inline-flex h-9 cursor-pointer items-center gap-xs rounded-md bg-surface px-sm text-label-bold text-primary"
+            className="inline-flex h-9 cursor-pointer items-center gap-xs rounded-md bg-surface px-sm text-label-bold text-link"
           >
             <Plus size={16} />
             window 추가

@@ -1,12 +1,12 @@
 {
-  "vault": "~/voto-data",
-  "workspaces": ["회사", "개인"],
+  "vault": "~/argo-data",
   "dailyRecurring": [],
   "web": {
     "port": 5001,
     "ngrokDomain": null
   },
   "claudeConfigDirs": ["~/.claude"],
+  "terminalLayout": null,
   "calendarSync": null,
   "devServers": [],
   "modes": null,

@@ -1,0 +1,384 @@
+#!/bin/bash
+# argo — Argo 설치·갱신 도우미.
+#
+#   argo init <폴더>   새 기록 폴더를 만들고 설정 파일(~/.config/argo/config.json)에 연결한다
+#   argo install       Claude Code 플러그인 연결 + 웹 의존성 설치 + 맥 앱 빌드·설치
+#   argo update        저장소를 받아 오고(git pull) install 을 다시 돈다
+#   argo config        설정 파일 위치와 내용을 보여 준다
+#   argo migrate [폴더] [--dry-run]  옛 구조(para/…, 소속 폴더)의 기록 폴더를 새 구조(todo.md·projects/·archive/)로 바꾼다
+#   argo subtask add <내용>...  지금 Claude Code 대화의 하위 작업(AI 가 제안한 후속 작업)을 기록한다. 맥 앱이 pane 에 카드로 보여 준다
+#   argo subtask list           이 대화의 하위 작업을 보여 준다
+#   argo subtask done <내용>    하위 작업을 했을 때 완료로 기록한다 (앱에서 완료 버튼을 누른 것과 같다)
+#
+# 설정 파일 위치는 환경변수 ARGO_CONFIG 로 바꿀 수 있다.
+
+set -euo pipefail
+
+ARGO_ROOT="$(cd "$(dirname "$(realpath "$0")")/.." && pwd)"
+CONFIG="${ARGO_CONFIG:-$HOME/.config/argo/config.json}"
+CLAUDE_DIR="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"
+
+usage() {
+  sed -n '2,13p' "$0" | sed 's/^# \{0,1\}//'
+}
+
+cmd_init() {
+  local target="${1:-}"
+  [ -n "$target" ] || { echo "사용법: argo init <폴더>" >&2; exit 1; }
+  mkdir -p "$target"
+  target="$(cd "$target" && pwd)"
+
+  if [ -e "$target/todo.md" ] || [ -e "$target/para/todo.md" ] || [ -d "$target/daily" ]; then
+    echo "이미 기록 폴더로 보입니다: $target (덮어쓰지 않고 설정만 연결합니다)"
+  else
+    rsync -a --exclude .gitkeep "$ARGO_ROOT/templates/vault/" "$target/"
+    mkdir -p "$target/daily" "$target/projects" "$target/archive" "$target/photos"
+    echo "✓ 기록 폴더를 만들었습니다: $target"
+  fi
+
+  mkdir -p "$(dirname "$CONFIG")"
+  python3 - "$CONFIG" "$target" "$ARGO_ROOT/templates/config.example.json" <<'PY'
+import json, os, sys
+config_path, vault, example = sys.argv[1:4]
+if os.path.exists(config_path):
+    with open(config_path) as f:
+        config = json.load(f)
+    old = config.get("vault")
+    config["vault"] = vault
+    print(f"✓ 설정의 기록 폴더를 바꿨습니다: {old} → {vault}" if old and old != vault else f"✓ 설정에 기록 폴더를 적었습니다: {vault}")
+else:
+    with open(example) as f:
+        config = json.load(f)
+    config["vault"] = vault
+    print(f"✓ 설정 파일을 만들었습니다: {config_path}")
+with open(config_path, "w") as f:
+    json.dump(config, f, ensure_ascii=False, indent=2)
+    f.write("\n")
+PY
+  echo "  매일 반복 할 일·ngrok 도메인은 $CONFIG 에서 고칩니다."
+}
+
+cmd_install() {
+  echo "▶ Claude Code 플러그인 연결"
+  mkdir -p "$CLAUDE_DIR/skills"
+  local link="$CLAUDE_DIR/skills/argo"
+  if [ -L "$link" ] || [ ! -e "$link" ]; then
+    ln -sfn "$ARGO_ROOT/claude-plugin" "$link"
+    echo "  ✓ $link → $ARGO_ROOT/claude-plugin"
+    echo "    열려 있는 Claude Code 세션에서는 /reload-plugins 로 반영합니다."
+  else
+    echo "  ✗ $link 가 링크가 아닌 실제 폴더라 건드리지 않았습니다." >&2
+  fi
+
+  echo "▶ 웹 의존성 설치"
+  (cd "$ARGO_ROOT/web" && npm install --no-fund --no-audit --loglevel=error)
+  echo "  ✓ 완료. 이미 떠 있는 웹 dev 서버는 의존성이 바뀌었으면 다시 띄워야 합니다."
+
+  echo "▶ 맥 앱 빌드·설치"
+  if command -v xcodebuild >/dev/null 2>&1; then
+    "$ARGO_ROOT/mac-app/Argo/build-and-install.sh"
+  else
+    echo "  ✗ Xcode 가 없어 건너뜁니다. Xcode 를 설치한 뒤 argo install 을 다시 돌리세요." >&2
+  fi
+}
+
+cmd_update() {
+  echo "▶ 저장소 받아 오기"
+  git -C "$ARGO_ROOT" pull --ff-only
+  cmd_install
+}
+
+cmd_config() {
+  echo "$CONFIG"
+  if [ -f "$CONFIG" ]; then
+    cat "$CONFIG"
+  else
+    echo "(아직 없음 — argo init <폴더> 로 만듭니다)"
+  fi
+}
+
+cmd_migrate() {
+  local vault="" dry=0
+  for a in "$@"; do
+    case "$a" in
+      --dry-run) dry=1 ;;
+      *) vault="$a" ;;
+    esac
+  done
+  if [ -z "$vault" ]; then
+    vault="$(python3 -c 'import json,os,sys;print(os.path.expanduser(json.load(open(sys.argv[1]))["vault"]))' "$CONFIG")"
+  fi
+  python3 - "$vault" "$dry" <<'PY'
+import os, re, shutil, sys
+
+vault, dry = sys.argv[1], sys.argv[2] == "1"
+para = os.path.join(vault, "para")
+if not os.path.isdir(para):
+    print(f"옮길 것이 없습니다 (para/ 없음): {vault}")
+    sys.exit(0)
+
+moves = []  # (원본, 대상)
+
+def plan_dir(src_dir, dst_dir):
+    for name in sorted(os.listdir(src_dir)):
+        src = os.path.join(src_dir, name)
+        dst = os.path.join(dst_dir, name)
+        if os.path.isdir(src) and os.path.isdir(dst):
+            plan_dir(src, dst)
+        else:
+            moves.append((src, dst))
+
+# 상위 항목 문서: para/project|area|resource/<소속>/*.md → projects/*.md (소속 폴더를 걷어낸다)
+for root in ("project", "area", "resource"):
+    base = os.path.join(para, root)
+    if not os.path.isdir(base):
+        continue
+    for entry in sorted(os.listdir(base)):
+        path = os.path.join(base, entry)
+        if entry.startswith("."):
+            continue
+        if os.path.isdir(path):
+            for name in sorted(os.listdir(path)):
+                if not name.startswith("."):
+                    moves.append((os.path.join(path, name), os.path.join(vault, "projects", name)))
+        else:
+            moves.append((path, os.path.join(vault, "projects", entry)))
+
+# 아카이브
+arch = os.path.join(para, "archive")
+if os.path.isdir(arch):
+    plan_dir(arch, os.path.join(vault, "archive"))
+
+# 충돌 확인: 같은 대상으로 가는 것이 둘이거나 이미 있으면 멈춘다
+seen = {}
+for src, dst in moves:
+    if dst in seen or os.path.exists(dst):
+        print(f"✗ 대상이 겹칩니다: {dst}\n  (원본 {src})\n  아무것도 옮기지 않았습니다.", file=sys.stderr)
+        sys.exit(1)
+    seen[dst] = src
+
+# todo.md: `# 소속` 제목을 걷어낸다 (프로젝트 `###` 묶음과 할 일은 그대로)
+todo_src = os.path.join(para, "todo.md")
+todo_dst = os.path.join(vault, "todo.md")
+todo_text = None
+if os.path.exists(todo_src):
+    if os.path.exists(todo_dst):
+        print(f"✗ todo.md 가 이미 있습니다: {todo_dst}", file=sys.stderr); sys.exit(1)
+    lines = open(todo_src, encoding="utf-8").read().split("\n")
+    # `# 소속` 바로 아래(프로젝트 `###` 제목 앞)의 할 일은 프로젝트 없이 적힌 것이다.
+    # 제목만 걷어내면 앞 프로젝트에 붙어 버리므로 맨 위의 이름 없는 구간으로 올린다.
+    out, loose, in_loose = [], [], False
+    for l in lines:
+        if re.match(r"^#\s+", l):
+            in_loose = True
+        elif l.startswith("###"):
+            in_loose = False
+            out.append(l)
+        elif in_loose:
+            if l.strip():
+                loose.append(l)
+        else:
+            out.append(l)
+    out = loose + ([""] if loose else []) + out
+    todo_text = re.sub(r"\n{3,}", "\n\n", "\n".join(out)).lstrip("\n")
+
+print(f"기록 폴더: {vault}")
+removed_headings = sum(1 for l in lines if re.match(r"^#\s+", l)) if todo_text is not None else 0
+print(f"  todo.md: 소속 제목 {removed_headings}개를 걷어내고 위로 올림")
+print(f"  파일·폴더 {len(moves)}개를 projects/·archive/ 로 옮김")
+if dry:
+    for src, dst in moves:
+        print(f"    {os.path.relpath(src, vault)} → {os.path.relpath(dst, vault)}")
+    print("(--dry-run: 아무것도 바꾸지 않았습니다)")
+    sys.exit(0)
+
+for src, dst in moves:
+    os.makedirs(os.path.dirname(dst), exist_ok=True)
+    shutil.move(src, dst)
+if todo_text is not None:
+    with open(todo_dst, "w", encoding="utf-8") as f:
+        f.write(todo_text)
+    os.remove(todo_src)
+
+# 비게 된 para/ 정리 (.gitkeep·.DS_Store 만 남은 폴더는 지운다)
+for dp, dn, fn in os.walk(para, topdown=False):
+    rest = os.listdir(dp)
+    if all(f in (".gitkeep", ".DS_Store") for f in rest):
+        for f in rest:
+            os.remove(os.path.join(dp, f))
+        os.rmdir(dp)
+left = os.path.isdir(para)
+print("✓ 옮겼습니다." + (f" para/ 에 남은 것이 있어 확인하세요: {para}" if left else ""))
+print("  설정 파일의 workspaces 키는 이제 쓰지 않으니 지워도 됩니다.")
+PY
+}
+
+# 하위 작업 — 규격은 claude-plugin/skills/argo-notes/SKILL.md §6.
+# Claude Code 가 Bash 로 부르면 부모 프로세스를 거슬러 올라가 `<설정 폴더>/sessions/<pid>.json` 을 가진
+# claude 프로세스를 찾고, 그 sessionId 로 `<기록 폴더>/subtasks/<sessionId>.md` 에 적는다.
+cmd_subtask() {
+  python3 - "$CONFIG" "$@" <<'PY'
+import json, os, subprocess, sys, tempfile
+
+config_path, sub, *texts = sys.argv[1:] or ["", ""]
+home = os.path.expanduser
+
+def fail(msg):
+    print(msg, file=sys.stderr); sys.exit(1)
+
+try:
+    cfg = json.load(open(config_path))
+except Exception:
+    fail("설정 파일을 읽을 수 없습니다: %s" % config_path)
+vault = home(cfg.get("vault") or "")
+if not os.path.isdir(vault):
+    fail("기록 폴더가 없습니다: %s" % vault)
+
+dirs = [home(d) for d in cfg.get("claudeConfigDirs") or ["~/.claude"]]
+if os.environ.get("CLAUDE_CONFIG_DIR"):
+    dirs.insert(0, home(os.environ["CLAUDE_CONFIG_DIR"]))
+
+def ppid(pid):
+    out = subprocess.run(["ps", "-o", "ppid=", "-p", str(pid)], capture_output=True, text=True).stdout.strip()
+    return int(out) if out.isdigit() else 0
+
+session_id = None
+pid = os.getpid()
+for _ in range(12):
+    for d in dirs:
+        f = os.path.join(d, "sessions", "%d.json" % pid)
+        if os.path.isfile(f):
+            try:
+                session_id = json.load(open(f)).get("sessionId")
+            except Exception:
+                pass
+            if session_id:
+                break
+    if session_id or pid <= 1:
+        break
+    pid = ppid(pid)
+if not session_id:
+    fail("Claude Code 대화 안에서만 쓸 수 있습니다 (부모 프로세스에서 세션을 찾지 못했습니다).")
+
+path = os.path.join(vault, "subtasks", session_id + ".md")
+lines = open(path, encoding="utf-8").read().splitlines() if os.path.isfile(path) else []
+
+def title(line):
+    t = line[6:] if line.startswith(("- [ ] ", "- [x] ")) else line
+    if t.startswith("(") and ")" in t[:8]:
+        t = t[t.index(")") + 1:].lstrip()
+    return t
+
+def logical_today():
+    import datetime
+    now = datetime.datetime.now()
+    return (now - datetime.timedelta(hours=5)).date()  # 하루 경계는 새벽 5시
+
+def todo_pattern(t):
+    import re
+    return re.compile(r"^- \[ \] (?:\(\+\d+\) )?(?:(?:\(#\d+ pane ?\d+\)|\(pane \d+\))+ )?" + re.escape(t) + "$")
+
+def pane_titles(note_lines):
+    """오늘 노트의 pane 태그 할 일 → [(줄 번호, 제목, [(window, pane)])]"""
+    import re
+    out = []
+    for i, line in enumerate(note_lines):
+        m = re.match(r"^- \[ \] (?:\(\+\d+\) )?((?:\(#\d+ pane ?\d+\)|\(pane \d+\))+)\s+(.+)$", line)
+        if not m:
+            continue
+        spots = [(int(a), int(b)) for a, b in re.findall(r"\(#(\d+) pane ?(\d+)\)", m.group(1))]
+        spots += [(1, int(b)) for b in re.findall(r"\(pane (\d+)\)", m.group(1))]
+        out.append((i, m.group(2).strip(), spots))
+    return out
+
+if sub == "done":
+    import datetime
+    if len(texts) != 1:
+        fail("사용법: argo subtask done <하위 작업 내용 그대로>")
+    want = " ".join(texts[0].split())
+    idx = next((i for i, l in enumerate(lines) if l.startswith("- [ ] ") and l[6:].strip() == want), None)
+    if idx is None:
+        open_items = [l[6:] for l in lines if l.startswith("- [ ] ")]
+        fail("이 대화에 그 내용의 남은 하위 작업이 없습니다. 남은 것: " + (" / ".join(open_items) or "(없음)"))
+    lines[idx] = "- [x] (%s) %s" % (datetime.datetime.now().strftime("%H:%M"), want)
+    fd, tmp = tempfile.mkstemp(dir=os.path.dirname(path))
+    with os.fdopen(fd, "w", encoding="utf-8") as fh:
+        fh.write("\n".join(lines) + "\n")
+    os.chmod(tmp, 0o644)
+    os.replace(tmp, path)
+
+    # 오늘 데일리 노트에서 이 대화가 붙은 할 일 밑에 하위 할 일로 남긴다 (앱의 completeSubTask 와 같은 규칙).
+    day = logical_today()
+    note = os.path.join(vault, "daily", day.strftime("%Y-%m"), day.strftime("%Y-%m-%d") + ".md")
+    target = None
+    if os.path.isfile(note):
+        nlines = open(note, encoding="utf-8").read().split("\n")
+        todos = pane_titles(nlines)
+        name = ""
+        for d in dirs:
+            for fname in (os.listdir(os.path.join(d, "sessions")) if os.path.isdir(os.path.join(d, "sessions")) else []):
+                try:
+                    f = json.load(open(os.path.join(d, "sessions", fname)))
+                except Exception:
+                    continue
+                if f.get("sessionId") == session_id:
+                    name = (f.get("name") or "").strip()
+        # 1) 대화 이름과 같은 할 일  2) 웹 배치가 이 대화를 놓은 칸의 첫 할 일
+        target = next((t for t in todos if t[1] == name), None)
+        if target is None and cfg.get("terminalLayout"):
+            try:
+                for w in json.load(open(home(cfg["terminalLayout"]))).get("windows", []):
+                    for n, slot in enumerate(w.get("slots", []), 1):
+                        if slot == session_id:
+                            target = target or next((t for t in todos if (w["number"], n) in t[2]), None)
+            except Exception:
+                pass
+        if target is not None:
+            child = "  - [x] " + want
+            at = target[0] + 1
+            dup = False
+            while at < len(nlines) and nlines[at].startswith(("  ", "\t")):
+                dup = dup or nlines[at].strip() == child.strip()
+                at += 1
+            if not dup:
+                nlines.insert(at, child)
+                fd, tmp = tempfile.mkstemp(dir=os.path.dirname(note))
+                with os.fdopen(fd, "w", encoding="utf-8") as fh:
+                    fh.write("\n".join(nlines))
+                os.chmod(tmp, 0o644)
+                os.replace(tmp, note)
+    print("완료로 기록: %s%s" % (want, " → 할 일 「%s」 밑에 남김" % target[1] if target else " (붙은 할 일을 못 찾아 노트에는 적지 않음)"))
+    sys.exit(0)
+
+if sub == "list":
+    print("\n".join(lines) if lines else "(하위 작업 없음)"); sys.exit(0)
+if sub != "add" or not texts:
+    fail("사용법: argo subtask add <내용>... | list | done <내용>")
+
+known = {title(l) for l in lines}
+added = 0
+for t in texts:
+    t = " ".join(t.split())
+    if not t or t in known:
+        continue
+    lines.append("- [ ] " + t); known.add(t); added += 1
+os.makedirs(os.path.dirname(path), exist_ok=True)
+fd, tmp = tempfile.mkstemp(dir=os.path.dirname(path))
+with os.fdopen(fd, "w", encoding="utf-8") as fh:
+    fh.write("\n".join(lines) + "\n")
+os.chmod(tmp, 0o644)
+os.replace(tmp, path)
+print("하위 작업 %d개 추가 (이미 있는 것은 건너뜀)" % added)
+PY
+}
+
+case "${1:-}" in
+  subtask) shift; cmd_subtask "$@" ;;
+  migrate) shift; cmd_migrate "$@" ;;
+  init) shift; cmd_init "$@" ;;
+  install) cmd_install ;;
+  update) cmd_update ;;
+  config) cmd_config ;;
+  ""|-h|--help|help) usage ;;
+  *) echo "알 수 없는 명령: $1" >&2; usage; exit 1 ;;
+esac

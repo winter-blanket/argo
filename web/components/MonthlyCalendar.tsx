@@ -36,7 +36,7 @@ import {
  * - 사진 X, 완료 O: 흰 카드에 검정 날짜, 빨간 완료수.
  * - 둘 다 없음: 카드 없이 옅은 날짜만. 눌러서 사진은 올릴 수 있다.
  *
- * 완료수 밑에는 그날 끝낸 집중 시간의 합(`3.5시간`)을 적는다 — Voto 맥 앱 뽀모도로의 `# 오늘 집중` 기록.
+ * 완료수 밑에는 그날 끝낸 집중 시간의 합(`3.5시간`)을 적는다 — Argo 맥 앱 뽀모도로의 `# 오늘 집중` 기록.
  *
  * 날짜를 누르면 오른쪽에서 상세 서랍(SideDrawer)이 나온다 — 사진, 그날 완료한 할 일, 집중 기록.
  * 사진 목록은 서버 컴포넌트가 파일시스템에서 읽으므로, 바뀌면 router.refresh() 로 다시 받는다.
@@ -253,7 +253,7 @@ export function MonthlyCalendar({ month, days, byDate, today }: Props) {
               <span
                 className={cn(
                   "absolute top-xs left-xs text-label-light",
-                  cover ? "text-surface" : count > 0 || hours ? "text-foreground" : "text-label-400",
+                  cover ? "text-white" : count > 0 || hours ? "text-foreground" : "text-label-400",
                 )}
               >
                 {day}
@@ -267,7 +267,7 @@ export function MonthlyCalendar({ month, days, byDate, today }: Props) {
                 className={cn(
                   "relative text-label-bold",
                   count === 0 && "invisible",
-                  cover ? "text-surface" : "text-primary",
+                  cover ? "text-white" : "text-link",
                 )}
               >
                 {count}
@@ -285,7 +285,7 @@ export function MonthlyCalendar({ month, days, byDate, today }: Props) {
                 <span
                   className={cn(
                     "absolute inset-x-0 hidden text-center text-label lg:block",
-                    cover ? "text-surface" : "text-muted",
+                    cover ? "text-white" : "text-muted",
                   )}
                   style={{ bottom: "var(--spacing-xs)" }}
                 >
@@ -318,7 +318,7 @@ export function MonthlyCalendar({ month, days, byDate, today }: Props) {
                         aria-label="이전 사진"
                         disabled={index === 0}
                         onClick={() => setIndex((i) => i - 1)}
-                        className="absolute left-xs flex size-10 cursor-pointer items-center justify-center rounded-full bg-black/40 text-surface disabled:invisible"
+                        className="absolute left-xs flex size-10 cursor-pointer items-center justify-center rounded-full bg-black/40 text-white disabled:invisible"
                       >
                         <ChevronLeft size={20} />
                       </button>
@@ -327,7 +327,7 @@ export function MonthlyCalendar({ month, days, byDate, today }: Props) {
                         aria-label="다음 사진"
                         disabled={index >= photos.length - 1}
                         onClick={() => setIndex((i) => i + 1)}
-                        className="absolute right-xs flex size-10 cursor-pointer items-center justify-center rounded-full bg-black/40 text-surface disabled:invisible"
+                        className="absolute right-xs flex size-10 cursor-pointer items-center justify-center rounded-full bg-black/40 text-white disabled:invisible"
                       >
                         <ChevronRight size={20} />
                       </button>
@@ -364,7 +364,7 @@ export function MonthlyCalendar({ month, days, byDate, today }: Props) {
                 type="button"
                 disabled={busy !== null}
                 onClick={() => fileInput.current?.click()}
-                className="flex cursor-pointer items-center gap-xs rounded-md bg-primary px-md py-sm text-body-md-bold text-surface disabled:opacity-50"
+                className="flex cursor-pointer items-center gap-xs rounded-md bg-primary px-md py-sm text-body-md-bold text-on-primary disabled:opacity-50"
               >
                 {busy === "upload" ? (
                   <Loader2 size={18} className="animate-spin" />
