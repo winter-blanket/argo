@@ -9,6 +9,8 @@ class VaultService: ObservableObject {
     @Published var paneItems: [PaneItem] = []
     /// pane 의 할 일과 이름이 같은 Claude Code 대화가 제안한, 아직 안 한 하위 작업.
     @Published private(set) var subTasks: [SubTask] = []
+    /// "window:pane" → 그 칸 Claude Code 대화의 진행 상태. 할 일 카드 색이 된다.
+    @Published private(set) var paneStates: [String: SessionState] = [:]
     /// 마지막으로 읽은 설정.
     @Published private(set) var config: ArgoConfig = .empty
     /// 설정에 기록 폴더가 없거나 그 폴더가 없을 때 true. 화면이 폴더 고르기를 띄운다.
@@ -51,30 +53,33 @@ class VaultService: ObservableObject {
               let content = try? String(contentsOfFile: dailyNotePath, encoding: .utf8) else {
             if !paneItems.isEmpty { paneItems = [] }
             if !subTasks.isEmpty { subTasks = [] }
+            if !paneStates.isEmpty { paneStates = [:] }
             return
         }
         paneItems = TodoParser.parsePaneItems(from: content)
-        loadSubTasks(vaultPath: vaultPath)
+        loadSessions(vaultPath: vaultPath)
     }
 
     private func subTaskFile(_ sessionId: String, vaultPath: String) -> String {
         "\(vaultPath)/subtasks/\(sessionId).md"
     }
 
-    private func loadSubTasks(vaultPath: String) {
-        // 하위 작업 파일이 하나도 없으면 대화 목록을 읽지 않는다.
-        guard FileManager.default.fileExists(atPath: "\(vaultPath)/subtasks") else {
-            if !subTasks.isEmpty { subTasks = [] }
-            return
-        }
+    /// 열린 대화를 읽어 칸의 진행 상태와 하위 작업을 새로 고친다.
+    private func loadSessions(vaultPath: String) {
         let sessions = SubTaskStore.readSessions(configDirs: config.claudeConfigDirs)
         let layout = config.terminalLayout
             .flatMap { FileManager.default.contents(atPath: $0) }
             .map(SubTaskStore.parseLayout) ?? [:]
+        let states = SubTaskStore.paneStates(for: paneItems, sessions: sessions, layout: layout)
+        if states != paneStates { paneStates = states }
         let latest = SubTaskStore.subTasks(for: paneItems, sessions: sessions, layout: layout) { sessionId in
             try? String(contentsOfFile: self.subTaskFile(sessionId, vaultPath: vaultPath), encoding: .utf8)
         }
         if latest != subTasks { subTasks = latest }
+    }
+
+    func paneState(forWindow window: Int, pane: Int) -> SessionState? {
+        paneStates["\(window):\(pane)"]
     }
 
     func subTasks(forWindow window: Int, pane: Int) -> [SubTask] {

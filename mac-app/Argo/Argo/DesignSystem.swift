@@ -35,6 +35,7 @@ enum WB {
     static let primary = Color(nsColor: rgb(0xffd43b))
     static let onPrimary = Color(nsColor: rgb(0x2a1d00))
     static let textLink = color(light: rgb(0x5c4600), dark: rgb(0xffe17a))
+    static let warning = color(light: rgb(0x823200), dark: rgb(0xffb27a))
     static let danger = color(light: rgb(0x9c1420), dark: rgb(0xffb0aa))
     static let fillSubtle = color(light: rgb(0x12141a, 0.09), dark: rgb(0xffffff, 0.13))
     static let fillSelected = color(light: rgb(0xffffff, 0.82), dark: rgb(0xffffff, 0.24))

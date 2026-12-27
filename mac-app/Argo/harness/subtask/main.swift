@@ -83,5 +83,31 @@ let multi = SubTaskStore.subTasks(
 )
 expect(multi.first?.todoTitle, "기능 추가", "이름이 맞는 할 일에 기록")
 
+// 진행 상태: status 값 → 화면의 네 상태 (웹 toState 와 같다)
+expect(SessionState(status: "busy"), .running, "busy")
+expect(SessionState(status: "shell"), .background, "shell")
+expect(SessionState(status: "waiting"), .waiting, "waiting")
+expect(SessionState(status: "idle"), .done, "idle")
+expect(SessionState(status: nil), .done, "모르는 값은 완료")
+
+// 칸의 대화 (웹 autoPair 와 같다)
+func live(_ id: String, _ name: String, _ state: SessionState) -> LiveSession {
+    LiveSession(sessionId: id, name: name, state: state)
+}
+let board = [live("a", "첫 일", .running), live("b", "아무거나", .waiting), live("c", "둘째 일", .done)]
+let two = [item("첫 일", 1, "1"), item("둘째 일", 1, "2")]
+expect(SubTaskStore.paneStates(for: two, sessions: board, layout: [:]), ["1:1": .running, "1:2": .done], "이름으로 연결")
+expect(SubTaskStore.paneStates(for: [item("다른 일", 1, "1")], sessions: board, layout: ["1:1": "b"]), ["1:1": .waiting], "배치로 연결")
+expect(SubTaskStore.paneStates(for: [item("첫 일", 1, "1")], sessions: board, layout: ["1:1": "b"]), ["1:1": .running], "이름이 배치보다 앞선다")
+expect(
+    SubTaskStore.paneStates(for: [item("다른 일", 1, "1"), item("첫 일", 1, "2")], sessions: board, layout: ["1:1": "a"]),
+    ["1:2": .running], "이름이 맞는 칸으로 옮겨 가면 옛 칸은 빈다"
+)
+expect(
+    SubTaskStore.paneStates(for: [item("첫 일", 1, "1"), item("둘째 일", 1, "1")], sessions: board, layout: ["1:1": "c"]),
+    ["1:1": .done], "칸의 대화 이름이 할 일 중 하나면 그대로"
+)
+expect(SubTaskStore.paneStates(for: two, sessions: [], layout: ["1:1": "a"]), [:], "닫힌 대화는 없음")
+
 print(failures == 0 ? "✓ \(checks)개 통과" : "✗ \(failures)/\(checks) 실패")
 exit(failures == 0 ? 0 : 1)

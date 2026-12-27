@@ -16,6 +16,21 @@ struct SubTask: Identifiable, Equatable {
 struct LiveSession: Equatable {
     let sessionId: String
     let name: String
+    var state: SessionState = .done
+}
+
+/// 대화의 진행 상태. 값과 뜻은 웹 `lib/terminal-sessions.ts` 의 `toState` 와 같다.
+enum SessionState: Equatable {
+    case running, background, waiting, done
+
+    init(status: String?) {
+        switch status {
+        case "busy": self = .running
+        case "shell": self = .background
+        case "waiting": self = .waiting
+        default: self = .done
+        }
+    }
 }
 
 /// 하위 작업 파일(`subtasks/<sessionId>.md`)·대화 목록을 읽고 고치는 순수에 가까운 로직.
@@ -88,9 +103,12 @@ enum SubTaskStore {
                       let data = fileManager.contents(atPath: "\(folder)/\(name)"),
                       let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
                       let sessionId = object["sessionId"] as? String,
+                      // 백그라운드 에이전트 같은 다른 종류는 터미널 창이 아니다.
+                      (object["kind"] as? String ?? "interactive") == "interactive",
                       seen.insert(sessionId).inserted else { continue }
                 let sessionName = (object["name"] as? String)?.trimmingCharacters(in: .whitespaces) ?? ""
-                result.append(LiveSession(sessionId: sessionId, name: sessionName))
+                let state = SessionState(status: object["status"] as? String)
+                result.append(LiveSession(sessionId: sessionId, name: sessionName, state: state))
             }
         }
         return result
@@ -114,6 +132,47 @@ enum SubTaskStore {
                 if let sessionId = slot as? String, !sessionId.isEmpty {
                     result["\(number):\(index + 1)"] = sessionId
                 }
+            }
+        }
+        return result
+    }
+
+    /// "window:pane" → 그 칸 대화의 진행 상태. 칸의 대화를 정하는 규칙은 웹 `autoPair` 와 같다:
+    /// 칸의 대화 이름이 그 칸 할 일 중 하나면 그대로, 아니면 이름이 맞는 대화를 그 칸으로 가져오고(옛 칸은 빈다),
+    /// 맞는 이름이 없으면 배치 파일이 놓은 대화를 둔다. 대화가 없는 칸은 결과에 없다.
+    static func paneStates(
+        for items: [PaneItem], sessions: [LiveSession], layout: [String: String]
+    ) -> [String: SessionState] {
+        var titles: [String: Set<String>] = [:]
+        var order: [String] = []
+        for item in items {
+            let key = "\(item.windowId):\(item.paneId)"
+            if titles[key] == nil { order.append(key) }
+            titles[key, default: []].insert(item.title.trimmingCharacters(in: .whitespaces))
+        }
+
+        var slots = layout
+        var settled = Set<String>()
+        for key in order {
+            if let session = sessions.first(where: { $0.sessionId == slots[key] }),
+               titles[key]?.contains(session.name) == true {
+                settled.insert(session.sessionId)
+            }
+        }
+        for key in order {
+            if let current = slots[key], settled.contains(current) { continue }
+            guard let match = sessions.first(where: {
+                !settled.contains($0.sessionId) && titles[key]?.contains($0.name) == true
+            }) else { continue }
+            settled.insert(match.sessionId)
+            slots = slots.filter { $0.value != match.sessionId }
+            slots[key] = match.sessionId
+        }
+
+        var result: [String: SessionState] = [:]
+        for key in order {
+            if let session = sessions.first(where: { $0.sessionId == slots[key] }) {
+                result[key] = session.state
             }
         }
         return result

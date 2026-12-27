@@ -4,6 +4,8 @@ struct PaneColumnView: View {
     let windowNumber: Int
     let paneNumber: Int
     let items: [PaneItem]
+    /// 이 pane 의 Claude Code 대화 진행 상태. 할 일 카드 색이 된다. 대화가 없으면 nil.
+    var sessionState: SessionState?
     /// 이 pane 의 할 일과 같은 이름의 대화가 제안한 후속 작업. 할 일 카드 밑에 카드로 나열한다.
     var subTasks: [SubTask] = []
     var onCompleteSubTask: ((SubTask) -> Void)?
@@ -52,15 +54,16 @@ struct PaneColumnView: View {
     }
 
     private func cardView(for item: PaneItem) -> some View {
-        HStack(spacing: 0) {
-            CopyNameButton(text: item.title)
+        let colors = CardColors(state: sessionState)
+        return HStack(spacing: 0) {
+            CopyNameButton(text: item.title, colors: colors)
                 .padding(.leading, WB.Space.s2)
 
             Spacer()
 
             Text(item.title)
                 .font(WB.label)
-                .foregroundColor(WB.textPrimary)
+                .foregroundColor(colors.text)
                 .lineLimit(1)
 
             Spacer()
@@ -70,10 +73,10 @@ struct PaneColumnView: View {
             } label: {
                 Text("완료")
                     .font(WB.captionStrong)
-                    .foregroundColor(WB.onPrimary)
+                    .foregroundColor(colors.completeText)
                     .padding(.horizontal, WB.Space.s2)
                     .padding(.vertical, WB.Space.s1 / 2)
-                    .background(WB.primary)
+                    .background(colors.completeFill)
                     .clipShape(WB.shape(WB.Radius.badge))
             }
             .buttonStyle(.plain)
@@ -84,9 +87,9 @@ struct PaneColumnView: View {
             } label: {
                 Image(systemName: "xmark")
                     .font(.system(size: 9, weight: .bold))
-                    .foregroundColor(WB.textPrimary)
+                    .foregroundColor(colors.text)
                     .frame(width: 22, height: 22)
-                    .background(WB.fillSubtle)
+                    .background(colors.iconFill)
                     .clipShape(Circle())
             }
             .buttonStyle(.plain)
@@ -94,7 +97,7 @@ struct PaneColumnView: View {
         }
         .frame(maxWidth: .infinity)
         .frame(height: 36)
-        .background(WB.surface)
+        .background(colors.card)
         .clipShape(WB.shape(WB.Radius.controlSm))
     }
 
@@ -126,9 +129,41 @@ struct PaneColumnView: View {
     }
 }
 
+/// 진행 상태별 할 일 카드 색. 면 색은 웹 현황판(`TerminalStatus.tsx` 의 `STATE_STYLE`)과 같다:
+/// 진행 중 primary, 백그라운드 실행 짙은 회색, 응답 필요 warning, 완료·대화 없음 흰 카드.
+private struct CardColors {
+    let card: Color
+    let text: Color
+    let iconFill: Color
+    let completeFill: Color
+    let completeText: Color
+
+    init(state: SessionState?) {
+        switch state {
+        case .running:
+            card = WB.primary
+            text = WB.onPrimary
+        case .background:
+            card = WB.textSecondary
+            text = WB.background
+        case .waiting:
+            card = WB.warning
+            text = WB.background
+        case .done, nil:
+            card = WB.surface
+            text = WB.textPrimary
+        }
+        iconFill = card == WB.surface ? WB.fillSubtle : text.opacity(0.16)
+        // primary 카드 위의 primary 버튼은 묻히므로 색을 뒤집는다.
+        completeFill = state == .running ? WB.onPrimary : WB.primary
+        completeText = state == .running ? WB.primary : WB.onPrimary
+    }
+}
+
 /// 할 일 카드의 이름 복사 버튼. 오른쪽 닫기 버튼과 같은 원형이고, 복사하면 잠깐 체크 아이콘으로 바뀐다.
 private struct CopyNameButton: View {
     let text: String
+    let colors: CardColors
 
     @State private var copied = false
 
@@ -141,9 +176,9 @@ private struct CopyNameButton: View {
         } label: {
             Image(systemName: copied ? "checkmark" : "doc.on.doc")
                 .font(.system(size: 10, weight: .bold))
-                .foregroundColor(WB.textPrimary)
+                .foregroundColor(colors.text)
                 .frame(width: 22, height: 22)
-                .background(WB.fillSubtle)
+                .background(colors.iconFill)
                 .clipShape(Circle())
         }
         .buttonStyle(.plain)
