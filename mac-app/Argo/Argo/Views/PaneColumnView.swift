@@ -53,6 +53,9 @@ struct PaneColumnView: View {
 
     private func cardView(for item: PaneItem) -> some View {
         HStack(spacing: 0) {
+            CopyNameButton(text: item.title)
+                .padding(.leading, WB.Space.s2)
+
             Spacer()
 
             Text(item.title)
@@ -120,6 +123,31 @@ struct PaneColumnView: View {
             windowId: windowNumber, paneId: parts[0], title: parts[1],
             parentName: nil, parentType: nil
         )
+    }
+}
+
+/// 할 일 카드의 이름 복사 버튼. 오른쪽 닫기 버튼과 같은 원형이고, 복사하면 잠깐 체크 아이콘으로 바뀐다.
+private struct CopyNameButton: View {
+    let text: String
+
+    @State private var copied = false
+
+    var body: some View {
+        Button {
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.setString(text, forType: .string)
+            copied = true
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { copied = false }
+        } label: {
+            Image(systemName: copied ? "checkmark" : "doc.on.doc")
+                .font(.system(size: 10, weight: .bold))
+                .foregroundColor(WB.textPrimary)
+                .frame(width: 22, height: 22)
+                .background(WB.fillSubtle)
+                .clipShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .help("이름 복사")
     }
 }
 
